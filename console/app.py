@@ -21,6 +21,13 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
+# Para el simulador de impacto
+try:
+    from engine.simulator import simular, ResultadoSimulacion, FunnelCapa
+    _SIMULATOR_OK = True
+except Exception:
+    _SIMULATOR_OK = False
+
 # Ajustar path para importar desde el raíz del proyecto
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
@@ -109,8 +116,11 @@ def _init_state():
         "historial":        [],          # lista de dicts {ts, instruccion, cambios, estado}
         "ultimo_resultado": None,        # dict con métricas del último run
         "pendiente":        None,        # InterpretacionNL pendiente de confirmación
-        "parrilla_df":      None,        # resultado del último run
-        "usar_llm":         False,
+        "parrilla_df":          None,        # resultado del último run
+        "usar_llm":             False,
+        "sim_base":             None,        # ResultadoSimulacion config actual
+        "sim_propuesta":        None,        # ResultadoSimulacion config propuesta
+        "resultado_antes":      None,        # snapshot run ANTES de aplicar cambio
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -136,6 +146,119 @@ def _leer_parametros() -> pd.DataFrame:
 
 def _badge_confianza(c: str) -> str:
     return f'<span class="badge-{c}">{c.upper()}</span>'
+
+def _cambios_a_dict(cambios) -> list[dict]:
+    """Convierte objetos CambioConfig a dicts compatibles con el simulador."""
+    result = []
+    for c in cambios:
+        d = {}
+        for attr in ["archivo", "operacion", "clave", "campo", "valor_nuevo", "valor_actual"]:
+            if hasattr(c, attr):
+                d[attr] = getattr(c, attr)
+        result.append(d)
+    return result
+
+
+def _render_funnel_comparison(sim_base: "ResultadoSimulacion", sim_prop: "ResultadoSimulacion"):
+    """Renderiza el funnel antes/después como tabla + gráfico."""
+    import streamlit as st
+
+    etapas = ["Total clientes", "Pasan elegibilidad", "Con score válido", "Asignados (con cupo)"]
+
+    # Tabla comparativa
+    filas = []
+    for base_capa, prop_capa in zip(sim_base.funnel, sim_prop.funnel):
+        delta = prop_capa.clientes_salen - base_capa.clientes_salen
+        signo = "▲" if delta > 0 else ("▼" if delta < 0 else "—")
+        color = "#22c55e" if delta > 0 else ("#ef4444" if delta < 0 else "#9ca3af")
+        filas.append({
+            "Etapa":        base_capa.nombre,
+            "Actual":       f"{base_capa.clientes_salen:,}",
+            "Propuesto":    f"{prop_capa.clientes_salen:,}",
+            "Δ":            f"{signo} {abs(delta):,}",
+            "_color_delta": color,
+        })
+
+    # Renderizar como HTML minimalista
+    html_rows = ""
+    for f in filas:
+        html_rows += f"""
+        <tr>
+            <td style='padding:6px 12px;border-bottom:1px solid #e5e7eb;font-weight:500'>{f['Etapa']}</td>
+            <td style='padding:6px 12px;border-bottom:1px solid #e5e7eb;text-align:right'>{f['Actual']}</td>
+            <td style='padding:6px 12px;border-bottom:1px solid #e5e7eb;text-align:right'>{f['Propuesto']}</td>
+            <td style='padding:6px 12px;border-bottom:1px solid #e5e7eb;text-align:right;color:{f['_color_delta']};font-weight:600'>{f['Δ']}</td>
+        </tr>"""
+
+    st.markdown(f"""
+<table style='width:100%;border-collapse:collapse;font-size:0.9rem;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,0.08)'>
+<thead>
+  <tr style='background:#f9fafb'>
+    <th style='padding:8px 12px;text-align:left;color:#374151;font-weight:600'>Etapa</th>
+    <th style='padding:8px 12px;text-align:right;color:#374151;font-weight:600'>Actual</th>
+    <th style='padding:8px 12px;text-align:right;color:#374151;font-weight:600'>Propuesto</th>
+    <th style='padding:8px 12px;text-align:right;color:#374151;font-weight:600'>Δ</th>
+  </tr>
+</thead>
+<tbody>{html_rows}</tbody>
+</table>
+""", unsafe_allow_html=True)
+
+    # Métricas resumen
+    st.markdown("<br>", unsafe_allow_html=True)
+    col1, col2, col3 = st.columns(3)
+    delta_asig = sim_prop.asignados - sim_base.asignados
+    delta_cob  = sim_prop.cobertura_pct - sim_base.cobertura_pct
+    delta_ve   = sim_prop.valor_esperado_total - sim_base.valor_esperado_total
+
+    col1.metric("Asignados",        f"{sim_prop.asignados:,}",         delta=f"{delta_asig:+,}")
+    col2.metric("Cobertura",        f"{sim_prop.cobertura_pct:.1f}%",  delta=f"{delta_cob:+.1f}%")
+    col3.metric("Valor esperado",   f"{sim_prop.valor_esperado_total:,.1f}", delta=f"{delta_ve:+,.1f}")
+
+
+def _render_motivos_exclusion(sim_base: "ResultadoSimulacion", sim_prop: "ResultadoSimulacion"):
+    """Tabla de motivos de exclusión en la capa de elegibilidad."""
+    # Unir motivos de ambas simulaciones
+    todos_motivos: set[str] = set()
+    capa_eleg_base = sim_base.funnel[1] if len(sim_base.funnel) > 1 else None
+    capa_eleg_prop = sim_prop.funnel[1] if len(sim_prop.funnel) > 1 else None
+
+    if capa_eleg_base:
+        todos_motivos.update(capa_eleg_base.motivos.keys())
+    if capa_eleg_prop:
+        todos_motivos.update(capa_eleg_prop.motivos.keys())
+
+    if not todos_motivos:
+        st.caption("No se detectaron exclusiones en la capa de elegibilidad.")
+        return
+
+    filas = []
+    for motivo in sorted(todos_motivos):
+        n_base = capa_eleg_base.motivos.get(motivo, 0) if capa_eleg_base else 0
+        n_prop = capa_eleg_prop.motivos.get(motivo, 0) if capa_eleg_prop else 0
+        delta  = n_prop - n_base
+        total  = sim_base.total_clientes
+        filas.append({
+            "Regla / motivo": motivo,
+            "Actual":    n_base,
+            "Propuesto": n_prop,
+            "Δ":         delta,
+            "% base":    f"{n_base/total*100:.1f}%" if total > 0 else "—",
+        })
+
+    filas.sort(key=lambda x: x["Propuesto"], reverse=True)
+
+    df_motivos = pd.DataFrame(filas)
+
+    def _color_delta(val):
+        if isinstance(val, (int, float)):
+            if val > 0:   return "color: #ef4444; font-weight: 600"
+            if val < 0:   return "color: #22c55e; font-weight: 600"
+        return ""
+
+    styled = df_motivos.style.map(_color_delta, subset=["Δ"])
+    st.dataframe(styled, use_container_width=True, hide_index=True)
+
 
 def _registrar_historial(instruccion: str, cambios: list, estado: str):
     st.session_state.historial.insert(0, {
@@ -205,7 +328,7 @@ tab_nl, tab_config, tab_motor, tab_historial = st.tabs([
 
 with tab_nl:
     st.markdown("### Instrucción en lenguaje de negocio")
-    st.caption("Escribe qué quieres cambiar. El sistema lo traduce a un diff de configuración y te pide confirmación antes de aplicar.")
+    st.caption("Escribe qué quieres cambiar. El sistema traduce la instrucción, **simula el impacto** sobre la base de clientes y te pide confirmación antes de aplicar.")
 
     # Ejemplos rápidos
     ejemplos = [
@@ -222,6 +345,8 @@ with tab_nl:
         for idx, ej in enumerate(ejemplos):
             if cols[idx % 2].button(ej, key=f"ej_{idx}", use_container_width=True):
                 st.session_state["_input_nl"] = ej
+                st.session_state["sim_base"]      = None
+                st.session_state["sim_propuesta"] = None
 
     instruccion = st.text_area(
         "Instrucción",
@@ -235,6 +360,9 @@ with tab_nl:
     interpretar_btn = col_btn1.button("🔍 Interpretar", type="primary", use_container_width=True)
 
     if interpretar_btn and instruccion.strip():
+        # Limpiar simulaciones anteriores al re-interpretar
+        st.session_state["sim_base"]      = None
+        st.session_state["sim_propuesta"] = None
         with st.spinner("Interpretando instrucción…"):
             try:
                 interp = _interpreter()
@@ -244,7 +372,7 @@ with tab_nl:
                 st.error(f"Error al interpretar: {e}")
                 st.session_state.pendiente = None
 
-    # Mostrar resultado de la interpretación
+    # ── Mostrar resultado de la interpretación ───────────────────────────
     pend: InterpretacionNL | None = st.session_state.get("pendiente")
     if pend:
         st.divider()
@@ -265,33 +393,170 @@ with tab_nl:
                     st.warning(f"⚠️ {adv}")
 
             if pend.cambios:
-                st.markdown("#### Cambios propuestos")
-
+                # ── Diff de configuración ────────────────────────────────
+                st.markdown("#### Cambios propuestos en configuración")
                 for cambio in pend.cambios:
                     with st.container():
                         st.markdown(f"""
-<div style='background:#111;border:1px solid #333;border-radius:8px;padding:1rem;margin-bottom:0.5rem'>
+<div style='background:#fafafa;border:1px solid #e5e7eb;border-radius:8px;padding:1rem;margin-bottom:0.5rem'>
 <b style='color:#E40520'>{cambio.archivo}</b> &nbsp;·&nbsp; <code>{cambio.clave}</code>
 {f'&nbsp;·&nbsp; <code>{cambio.campo}</code>' if cambio.campo else ''}
 <br><br>
-<div class='diff-rem'>- {cambio.valor_actual}</div>
+<div class='diff-rem'>− {cambio.valor_actual}</div>
 <div class='diff-add'>+ {cambio.valor_nuevo}</div>
-<div style='margin-top:0.5rem;color:#888;font-size:0.85rem'>{cambio.descripcion}</div>
+<div style='margin-top:0.5rem;color:#6b7280;font-size:0.85rem'>{cambio.descripcion}</div>
 </div>
 """, unsafe_allow_html=True)
 
-                st.markdown("---")
+                # ── Simulación de impacto ────────────────────────────────
+                st.divider()
+                st.markdown("#### 🔬 Preview de impacto sobre clientes")
+
+                clientes_ok_sim = Path(st.session_state.clientes_path).exists()
+                config_ok_sim   = Path(st.session_state.config_dir).exists()
+
+                if not _SIMULATOR_OK:
+                    st.warning("⚠️ El simulador no pudo cargarse. Revisa que engine/simulator.py existe.")
+                elif not clientes_ok_sim or not config_ok_sim:
+                    st.warning("⚠️ Para ver el preview de impacto, verifica que el archivo de clientes y el directorio de config estén configurados correctamente en el sidebar.")
+                else:
+                    # Botón para correr la simulación
+                    sim_base = st.session_state.get("sim_base")
+                    sim_prop = st.session_state.get("sim_propuesta")
+                    sim_listo = sim_base is not None and sim_prop is not None
+
+                    if not sim_listo:
+                        if st.button("⚡ Simular impacto antes de aplicar", use_container_width=True):
+                            cambios_dict = _cambios_a_dict(pend.cambios)
+                            with st.spinner("Simulando configuración actual…"):
+                                try:
+                                    sim_base = simular(
+                                        config_dir=st.session_state.config_dir,
+                                        clientes_path=st.session_state.clientes_path,
+                                        cambios_config=None,
+                                    )
+                                    st.session_state["sim_base"] = sim_base
+                                except Exception as e:
+                                    st.error(f"Error en simulación base: {e}")
+
+                            if sim_base is not None:
+                                with st.spinner("Simulando configuración propuesta…"):
+                                    try:
+                                        sim_prop = simular(
+                                            config_dir=st.session_state.config_dir,
+                                            clientes_path=st.session_state.clientes_path,
+                                            cambios_config=cambios_dict,
+                                        )
+                                        st.session_state["sim_propuesta"] = sim_prop
+                                        sim_listo = True
+                                    except Exception as e:
+                                        st.error(f"Error en simulación propuesta: {e}")
+
+                    if sim_listo:
+                        sim_base = st.session_state["sim_base"]
+                        sim_prop = st.session_state["sim_propuesta"]
+
+                        # Funnel comparativo
+                        st.markdown("##### Funnel de clientes: Actual vs Propuesto")
+                        _render_funnel_comparison(sim_base, sim_prop)
+
+                        # Motivos de exclusión
+                        st.markdown("##### 🔎 Motivos de exclusión en Capa 1 (Elegibilidad)")
+                        st.caption("Los valores en Δ positivos (rojo) indican más clientes excluidos con el cambio propuesto; negativos (verde) menos excluidos.")
+                        _render_motivos_exclusion(sim_base, sim_prop)
+
+                        # Distribución por canal
+                        col_can_base, col_can_prop = st.columns(2)
+                        with col_can_base:
+                            st.markdown("**Por canal — Actual**")
+                            if sim_base.por_canal:
+                                df_can = pd.DataFrame.from_dict(sim_base.por_canal, orient="index", columns=["Clientes"])
+                                st.bar_chart(df_can)
+                            else:
+                                st.caption("Sin datos")
+
+                        with col_can_prop:
+                            st.markdown("**Por canal — Propuesto**")
+                            if sim_prop.por_canal:
+                                df_can = pd.DataFrame.from_dict(sim_prop.por_canal, orient="index", columns=["Clientes"])
+                                st.bar_chart(df_can)
+                            else:
+                                st.caption("Sin datos")
+
+                # ── Botones de acción ────────────────────────────────────
+                st.divider()
                 col_ok, col_no, _ = st.columns([1, 1, 4])
 
                 if col_ok.button("✅ Aplicar cambios", type="primary", use_container_width=True):
                     try:
+                        # Capturar resultado actual antes del cambio (para comparativa post)
+                        parrilla_df_actual = st.session_state.get("parrilla_df")
+                        if parrilla_df_actual is not None:
+                            asig_antes = parrilla_df_actual[parrilla_df_actual["estado"] == "asignado"]
+                            st.session_state["resultado_antes"] = {
+                                "asignados":   len(asig_antes),
+                                "cobertura":   len(asig_antes) / len(parrilla_df_actual) * 100,
+                                "ve_total":    asig_antes["valor_esperado_asignado"].sum() if "valor_esperado_asignado" in asig_antes.columns else 0,
+                            }
+
                         interp = _interpreter()
                         aplicados = interp.aplicar(pend)
                         _registrar_historial(pend.instruccion_original, aplicados, "✅ Aplicado")
-                        st.success(f"Cambios aplicados: {len(aplicados)}")
+                        st.success(f"✅ Cambios aplicados: {len(aplicados)}")
                         for a in aplicados:
                             st.write(f"  → {a}")
-                        st.session_state.pendiente = None
+
+                        # Re-ejecutar motor automáticamente
+                        output_path = Path(st.session_state.output_path)
+                        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+                        with st.spinner("Re-ejecutando motor con la nueva configuración…"):
+                            t0 = time.time()
+                            try:
+                                from orchestrator import run
+                                run(
+                                    config_dir=st.session_state.config_dir,
+                                    clientes_path=st.session_state.clientes_path,
+                                    output_path=str(output_path),
+                                    verbose=False,
+                                )
+                                elapsed = time.time() - t0
+                                parrilla = pd.read_csv(output_path)
+                                st.session_state.parrilla_df = parrilla
+
+                                asig_despues = parrilla[parrilla["estado"] == "asignado"]
+                                res_despues = {
+                                    "ts":            datetime.now().strftime("%H:%M:%S"),
+                                    "total":         len(parrilla),
+                                    "asignados":     len(asig_despues),
+                                    "sin_accion":    len(parrilla) - len(asig_despues),
+                                    "pct_cobertura": len(asig_despues) / len(parrilla) * 100,
+                                    "ve_total":      asig_despues["valor_esperado_asignado"].sum() if "valor_esperado_asignado" in asig_despues.columns else 0,
+                                    "runtime":       elapsed,
+                                }
+                                st.session_state.ultimo_resultado = res_despues
+
+                                # Comparativa antes/después
+                                res_antes = st.session_state.get("resultado_antes")
+                                if res_antes:
+                                    st.markdown("#### Comparativa antes / después del cambio")
+                                    cc1, cc2, cc3 = st.columns(3)
+                                    delta_a = res_despues["asignados"] - res_antes["asignados"]
+                                    delta_c = res_despues["pct_cobertura"] - res_antes["cobertura"]
+                                    delta_v = res_despues["ve_total"] - res_antes["ve_total"]
+                                    cc1.metric("Asignados",     f"{res_despues['asignados']:,}",        delta=f"{delta_a:+,}")
+                                    cc2.metric("Cobertura",     f"{res_despues['pct_cobertura']:.1f}%", delta=f"{delta_c:+.1f}%")
+                                    cc3.metric("Valor esperado",f"{res_despues['ve_total']:,.1f}",      delta=f"{delta_v:+,.1f}")
+                                else:
+                                    st.info(f"Motor re-ejecutado en {elapsed:.1f}s — ve a la pestaña 'Ejecutar motor' para ver los resultados.")
+
+                            except Exception as e:
+                                st.error(f"Los cambios se aplicaron, pero hubo un error al re-ejecutar el motor: {e}")
+
+                        # Limpiar estado pendiente
+                        st.session_state.pendiente   = None
+                        st.session_state["sim_base"] = None
+                        st.session_state["sim_propuesta"] = None
                         time.sleep(0.5)
                         st.rerun()
                     except Exception as e:
@@ -299,7 +564,9 @@ with tab_nl:
 
                 if col_no.button("❌ Cancelar", use_container_width=True):
                     _registrar_historial(pend.instruccion_original, [], "❌ Cancelado")
-                    st.session_state.pendiente = None
+                    st.session_state.pendiente        = None
+                    st.session_state["sim_base"]      = None
+                    st.session_state["sim_propuesta"] = None
                     st.rerun()
 
             else:
