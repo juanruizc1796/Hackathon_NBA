@@ -57,10 +57,18 @@ screen -dmS "$SESSION_NAME" bash -c "
         2>&1 | tee logs/streamlit.log
 "
 
-# Esperar brevemente para confirmar que arrancó
-sleep 2
+# Esperar a que Streamlit levante (hasta 15 segundos)
+echo -n "  Esperando..."
+for i in $(seq 1 15); do
+    sleep 1
+    echo -n "."
+    if grep -q "You can now view" logs/streamlit.log 2>/dev/null; then
+        break
+    fi
+done
+echo ""
 
-if screen -list 2>/dev/null | grep -q "$SESSION_NAME"; then
+if grep -q "You can now view" logs/streamlit.log 2>/dev/null; then
     echo ""
     echo "  ✅ Consola activa en:"
     echo "     http://${IP}:${PORT}"
@@ -72,10 +80,12 @@ if screen -list 2>/dev/null | grep -q "$SESSION_NAME"; then
     echo "======================================"
 else
     echo ""
-    echo "  ⚠  El proceso no arrancó correctamente."
-    echo "     Revisá los logs: cat logs/streamlit.log"
+    echo "  ⚠  El proceso no arrancó. Últimas líneas del log:"
+    echo "──────────────────────────────────────────────────"
+    tail -20 logs/streamlit.log 2>/dev/null || echo "  (log vacío)"
+    echo "──────────────────────────────────────────────────"
     echo ""
-    echo "  Alternativa: correr en primer plano para ver errores:"
+    echo "  Para depurar en primer plano:"
     echo "    source venv/bin/activate"
     echo "    streamlit run console/app.py --server.address 0.0.0.0 --server.port $PORT"
 fi
