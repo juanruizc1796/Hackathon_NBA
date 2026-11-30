@@ -44,11 +44,12 @@ Hackathon_NBA/
 
 ---
 
-## Instalación
+## Instalación y arranque rápido
 
 ### Requisitos
+- Ubuntu 20.04+ (u otra distro Debian)
 - Python 3.10+
-- pip
+- Git
 
 ### 1. Clonar el repositorio
 
@@ -57,30 +58,48 @@ git clone https://github.com/juanruizc1796/Hackathon_NBA.git
 cd Hackathon_NBA
 ```
 
-### 2. Crear entorno virtual e instalar dependencias
-
-Ubuntu 22.04+ gestiona Python de forma protegida. Hay que usar un entorno virtual:
+### 2. Instalación (una sola vez)
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install pandas streamlit openai
+bash setup.sh
 ```
 
-> Para usar el adaptador de Anthropic (Claude) en vez de OpenAI:
+Esto instala las dependencias del sistema, crea el entorno virtual Python y configura el firewall (puerto 8501).
+
+### 3. Arrancar el servicio
+
+```bash
+# Opcional: activar GPT-4o (sin esto funciona en modo Mock sin costo)
+export OPENAI_API_KEY=sk-...
+
+bash start.sh
+```
+
+La consola queda corriendo en segundo plano con `screen`. Al finalizar muestra la URL de acceso:
+
+```
+  ✅ Consola activa en:
+     http://<IP-PÚBLICA>:8501
+```
+
+**Comandos útiles tras el arranque:**
+
+```bash
+screen -r nba_engine      # ver logs en vivo
+# Ctrl+A, D               # salir de screen sin matar el proceso
+screen -S nba_engine -X quit   # detener el servicio
+```
+
+> Para que la API key persista entre reinicios, agrégala a tu perfil antes de arrancar:
 > ```bash
-> pip install anthropic
+> echo 'export OPENAI_API_KEY=sk-...' >> ~/.bashrc
+> source ~/.bashrc
+> bash start.sh
 > ```
-
-El entorno virtual queda activado en la sesión actual. Para activarlo en sesiones futuras:
-```bash
-cd Hackathon_NBA
-source venv/bin/activate
-```
 
 ---
 
-## Uso
+## Uso manual (sin scripts)
 
 ### Opción A — Ejecutar solo el motor (sin UI)
 
@@ -124,104 +143,32 @@ Abre `http://localhost:8501`. Desde la consola puedes:
 
 ---
 
-## Despliegue en Máquina Virtual (acceso desde internet)
+## Despliegue en servidor Ubuntu (acceso desde internet)
 
-### 1. Preparar la MV
+Los scripts `setup.sh` y `start.sh` automatizan todo lo anterior. El flujo completo en una MV Ubuntu limpia es:
 
 ```bash
-# En la MV (Ubuntu/Debian)
-sudo apt update && sudo apt install -y python3 python3-pip python3-venv git
+# 1. Instalar git si no está
+sudo apt install -y git
+
+# 2. Clonar
 git clone https://github.com/juanruizc1796/Hackathon_NBA.git
 cd Hackathon_NBA
 
-# Crear entorno virtual (obligatorio en Ubuntu 22.04+)
-python3 -m venv venv
-source venv/bin/activate
-pip install pandas streamlit openai
+# 3. Instalación (una sola vez — instala deps, crea venv, abre firewall)
+bash setup.sh
+
+# 4. Arrancar
+export OPENAI_API_KEY=sk-...   # opcional
+bash start.sh
 ```
 
-### 2. Configurar la API key de OpenAI
+Accede desde cualquier navegador en: `http://<IP-PÚBLICA>:8501`
+
+### Si necesitas systemd (arranque automático al reiniciar el servidor)
 
 ```bash
-export OPENAI_API_KEY=sk-...
-```
-
-Para que persista entre reinicios, agrégala al perfil del usuario:
-
-```bash
-echo 'export OPENAI_API_KEY=sk-...' >> ~/.bashrc
-source ~/.bashrc
-```
-
-### 3. Lanzar Streamlit en la MV
-
-Por defecto Streamlit escucha solo en `localhost`. Para exponerlo en la IP pública de la MV:
-
-```bash
-source venv/bin/activate
-streamlit run console/app.py \
-  --server.address 0.0.0.0 \
-  --server.port 8501 \
-  --server.headless true
-```
-
-Accede desde cualquier navegador en: `http://<IP-PÚBLICA-MV>:8501`
-
-### 4. Abrir el puerto en el firewall de la MV
-
-Dependiendo del proveedor cloud:
-
-**AWS (Security Group):**
-- Inbound rule: TCP, puerto 8501, source `0.0.0.0/0`
-
-**GCP (Firewall rule):**
-```bash
-gcloud compute firewall-rules create allow-streamlit \
-  --allow tcp:8501 \
-  --source-ranges 0.0.0.0/0
-```
-
-**Azure (NSG):**
-- Agrega una inbound rule: puerto 8501, protocolo TCP
-
-**UFW (Ubuntu genérico):**
-```bash
-sudo ufw allow 8501/tcp
-```
-
-### 5. Mantener el proceso activo (producción)
-
-Para que la consola siga corriendo aunque cierres la terminal:
-
-```bash
-# Opción A — nohup (simple)
-source venv/bin/activate
-nohup streamlit run console/app.py \
-  --server.address 0.0.0.0 \
-  --server.port 8501 \
-  --server.headless true \
-  > streamlit.log 2>&1 &
-
-echo "PID: $!"   # guarda este número para matar el proceso después
-# Para ver los logs: tail -f streamlit.log
-```
-
-```bash
-# Opción B — screen (recomendada para hackathon)
-sudo apt install -y screen
-screen -S nba
-source venv/bin/activate
-streamlit run console/app.py \
-  --server.address 0.0.0.0 \
-  --server.port 8501 \
-  --server.headless true
-# Ctrl+A, D  → desconecta sin matar el proceso
-# screen -r nba → vuelve a conectarte
-```
-
-```bash
-# Opción C — systemd (producción real)
-# Ajusta el path /home/ubuntu/Hackathon_NBA según tu MV
+# Ajusta el path y el usuario según tu MV
 sudo tee /etc/systemd/system/nba-console.service > /dev/null <<EOF
 [Unit]
 Description=NBA Console Streamlit
@@ -241,7 +188,6 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable nba-console
 sudo systemctl start nba-console
-sudo systemctl status nba-console
 ```
 
 ---
