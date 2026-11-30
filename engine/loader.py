@@ -58,7 +58,8 @@ class Parametros:
     # Canal
     criterio_canal: str                         # 'score_canal' | 'orden_preferencia'
     orden_preferencia_canal: list[str]
-    umbral_score_canal: float
+    umbral_score_canal: float                   # umbral global (fallback)
+    umbral_score_canal_por_canal: dict[str, float]  # umbral diferenciado por canal
     capacidad_por_corrida: dict[str, int]       # canal → cupo
 
     # Política de contacto
@@ -262,6 +263,13 @@ def cargar_parametros(path: Path) -> Parametros:
         if key in raw:
             max_prod[canal] = int(get(key))
 
+    # Umbral de score de canal diferenciado por canal
+    umbral_global = get_float("canal.umbral_score_canal")
+    umbral_por_canal: dict[str, float] = {}
+    for canal in canales_conocidos:
+        key = f"canal.umbral_score_canal.{canal}"
+        umbral_por_canal[canal] = float(raw[key]) if key in raw else umbral_global
+
     return Parametros(
         modo_priorizacion=get("priorizacion.modo"),
         jerarquia=get_lista("priorizacion.jerarquia"),
@@ -269,7 +277,8 @@ def cargar_parametros(path: Path) -> Parametros:
         umbral_score_producto=get_float("priorizacion.umbral_score_producto"),
         criterio_canal=get("canal.criterio"),
         orden_preferencia_canal=get_lista("canal.orden_preferencia"),
-        umbral_score_canal=get_float("canal.umbral_score_canal"),
+        umbral_score_canal=umbral_global,
+        umbral_score_canal_por_canal=umbral_por_canal,
         capacidad_por_corrida=capacidad,
         canales_por_cliente=get_int("politica_contacto.canales_por_cliente"),
         max_contactos_semana=get_int("politica_contacto.max_contactos_semana"),

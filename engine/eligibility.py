@@ -188,12 +188,16 @@ def calcular_elegibilidad(
                 mascara_canal_excluidos = mascara_canal_excluidos | mascara_esta_regla
 
             # Restricción R11 (umbral de score de canal): viene de parámetros
+            # Usa umbral diferenciado por canal si está configurado; fallback al global.
+            umbral_canal = params.umbral_score_canal_por_canal.get(
+                canal, params.umbral_score_canal
+            )
             col_score_canal = f"score_canal_{canal}"
             if col_score_canal in clientes_elegibles_producto.columns:
                 mascara_canal_excluidos = mascara_canal_excluidos | (
                     pd.to_numeric(
                         clientes_elegibles_producto[col_score_canal], errors="coerce"
-                    ) < params.umbral_score_canal
+                    ) < umbral_canal
                 )
 
             # Restricción R15: política de contacto semanal
