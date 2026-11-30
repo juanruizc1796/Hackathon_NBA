@@ -111,8 +111,12 @@ def _aplicar_cambios_temporales(config_dir: str, cambios: list[dict]) -> str:
 
         if operacion == "modificar_celda" and col_clave and campo:
             mask = df[col_clave].astype(str) == str(clave)
-            if mask.any():
-                df.loc[mask, campo] = valor
+            if mask.any() and campo in df.columns:
+                valor_cast = _coercer_valor(valor, df[campo].dtype)
+                # Forzar la columna a object antes de asignar para evitar
+                # el error de pandas 2.x al mezclar tipos (ej. bool→int64)
+                df[campo] = df[campo].astype(object)
+                df.loc[mask, campo] = valor_cast
             df.to_csv(ruta, index=False)
 
         elif operacion == "nueva_fila" and isinstance(valor, dict):
@@ -124,6 +128,26 @@ def _aplicar_cambios_temporales(config_dir: str, cambios: list[dict]) -> str:
             df.to_csv(ruta, index=False)
 
     return tmp
+
+
+def _coercer_valor(valor, col_dtype) -> object:
+    """
+    Convierte valor al tipo nativo de la columna para que el CSV resultante
+    sea coherente con el original. Acepta int, float, bool, str como entrada.
+    """
+    s = str(valor).strip()
+    try:
+        if pd.api.types.is_integer_dtype(col_dtype):
+            # bool → int primero, luego float → int
+            if isinstance(valor, bool):
+                return int(valor)
+            return int(float(s))
+        elif pd.api.types.is_float_dtype(col_dtype):
+            return float(s)
+    except (ValueError, TypeError):
+        pass
+    # Fallback: devolver como string; el loader usa .strip() == "1" para activa
+    return s
 
 
 def _col_clave(df: pd.DataFrame) -> str | None:
