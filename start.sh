@@ -43,6 +43,13 @@ echo "======================================"
 # Crear carpeta de logs antes de arrancar screen
 mkdir -p logs
 
+# Liberar el puerto si está ocupado por un proceso anterior
+if sudo lsof -t -i :$PORT > /dev/null 2>&1; then
+    echo "  Puerto $PORT ocupado — liberando proceso anterior..."
+    sudo kill -9 $(sudo lsof -t -i :$PORT) 2>/dev/null || true
+    sleep 1
+fi
+
 # Obtener IP pública para mostrar la URL
 IP=$(curl -s --max-time 3 ifconfig.me 2>/dev/null || echo "TU_IP")
 
