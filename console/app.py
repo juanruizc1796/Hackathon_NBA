@@ -11,7 +11,6 @@ Funcionalidades:
 Arrancar:  streamlit run console/app.py -- --config config/ --clientes data/clientes.csv
 """
 
-import os
 import sys
 import json
 import time
@@ -39,47 +38,62 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# CSS mínimo para darle identidad visual a Claro
+# CSS — identidad visual Claro (fondo blanco/gris claro)
 st.markdown("""
 <style>
-    .stApp { background-color: #0a0a0a; }
+    /* Fondo general blanco */
+    .stApp { background-color: #f5f5f5; }
+    [data-testid="stSidebar"] { background-color: #ffffff; border-right: 1px solid #e0e0e0; }
+    [data-testid="stSidebar"] * { color: #1a1a1a !important; }
+
+    /* Header principal */
     .main-header {
         background: linear-gradient(90deg, #E40520 0%, #9B0016 100%);
-        padding: 1.2rem 2rem;
-        border-radius: 8px;
+        padding: 1.4rem 2rem;
+        border-radius: 10px;
         margin-bottom: 1.5rem;
         color: white;
+        box-shadow: 0 2px 8px rgba(228,5,32,0.25);
     }
-    .main-header h1 { margin: 0; font-size: 1.6rem; font-weight: 700; }
-    .main-header p  { margin: 0; opacity: 0.85; font-size: 0.9rem; }
+    .main-header h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.3px; }
+    .main-header p  { margin: 0.3rem 0 0; opacity: 0.88; font-size: 0.9rem; }
 
-    .metric-box {
-        background: #1a1a2e;
-        border: 1px solid #2d2d4e;
-        border-radius: 8px;
-        padding: 1rem;
-        text-align: center;
-    }
-    .metric-box .value { font-size: 2rem; font-weight: 700; color: #E40520; }
-    .metric-box .label { font-size: 0.8rem; color: #aaa; }
+    /* Tarjetas de diff */
+    .diff-add { background: #e8f5e9; border-left: 3px solid #22c55e; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 3px 0; color: #166534; font-family: monospace; }
+    .diff-rem { background: #fef2f2; border-left: 3px solid #ef4444; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 3px 0; color: #991b1b; font-family: monospace; }
+    .diff-nul { background: #f3f4f6; border-left: 3px solid #9ca3af; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 3px 0; color: #6b7280; font-family: monospace; }
 
-    .diff-add { background: #0d2b0d; border-left: 3px solid #22c55e; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 2px 0; color: #86efac; }
-    .diff-rem { background: #2b0d0d; border-left: 3px solid #ef4444; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 2px 0; color: #fca5a5; }
-    .diff-nul { background: #1a1a1a; border-left: 3px solid #555; padding: 0.4rem 0.8rem; border-radius: 4px; margin: 2px 0; color: #888; }
-
+    /* Historial */
     .hist-entry {
-        background: #111;
-        border: 1px solid #222;
-        border-radius: 6px;
-        padding: 0.6rem 1rem;
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+        padding: 0.7rem 1rem;
         margin-bottom: 0.5rem;
         font-size: 0.85rem;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
-    .hist-entry .ts { color: #666; font-size: 0.75rem; }
+    .hist-entry .ts { color: #9ca3af; font-size: 0.75rem; }
 
-    .badge-alta  { background: #14532d; color: #86efac; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; }
-    .badge-media { background: #78350f; color: #fde68a; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; }
-    .badge-baja  { background: #450a0a; color: #fca5a5; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; }
+    /* Badges de confianza */
+    .badge-alta  { background: #dcfce7; color: #166534; padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+    .badge-media { background: #fef9c3; color: #854d0e; padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+    .badge-baja  { background: #fee2e2; color: #991b1b; padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+
+    /* Botón primario con rojo Claro */
+    .stButton > button[kind="primary"] {
+        background-color: #E40520 !important;
+        border-color: #E40520 !important;
+        color: white !important;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background-color: #c0001a !important;
+        border-color: #c0001a !important;
+    }
+
+    /* Tabs */
+    [data-testid="stTabs"] [data-baseweb="tab"] { font-weight: 500; }
+    [data-testid="stTabs"] [aria-selected="true"] { color: #E40520 !important; border-bottom-color: #E40520 !important; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -154,17 +168,6 @@ with st.sidebar:
 
     clientes_path = st.text_input("Archivo de clientes", value=st.session_state.clientes_path)
     st.session_state.clientes_path = clientes_path
-
-    st.divider()
-    st.markdown("### 🤖 Adaptador LLM")
-    _ok = os.environ.get("OPENAI_API_KEY")
-    _ok_ant = os.environ.get("ANTHROPIC_API_KEY")
-    if _ok:
-        st.success(f"OpenAI · **gpt-4o** ✅")
-    elif _ok_ant:
-        st.success("Anthropic · **claude-sonnet** ✅")
-    else:
-        st.warning("Modo: **Mock** (sin API key)\nPara activar GPT: `export OPENAI_API_KEY=sk-...`")
 
     st.divider()
     st.markdown("### 📊 Estado rápido")
