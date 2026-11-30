@@ -40,6 +40,9 @@ echo "======================================"
 echo "  NBA Engine — Arrancando..."
 echo "======================================"
 
+# Crear carpeta de logs antes de arrancar screen
+mkdir -p logs
+
 # Obtener IP pública para mostrar la URL
 IP=$(curl -s --max-time 3 ifconfig.me 2>/dev/null || echo "TU_IP")
 
@@ -53,9 +56,6 @@ screen -dmS "$SESSION_NAME" bash -c "
         --server.headless true \
         2>&1 | tee logs/streamlit.log
 "
-
-# Crear carpeta de logs si no existe
-mkdir -p logs
 
 # Esperar brevemente para confirmar que arrancó
 sleep 2
