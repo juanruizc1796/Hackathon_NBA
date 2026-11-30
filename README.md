@@ -57,9 +57,13 @@ git clone https://github.com/juanruizc1796/Hackathon_NBA.git
 cd Hackathon_NBA
 ```
 
-### 2. Instalar dependencias
+### 2. Crear entorno virtual e instalar dependencias
+
+Ubuntu 22.04+ gestiona Python de forma protegida. Hay que usar un entorno virtual:
 
 ```bash
+python3 -m venv venv
+source venv/bin/activate
 pip install pandas streamlit openai
 ```
 
@@ -67,6 +71,12 @@ pip install pandas streamlit openai
 > ```bash
 > pip install anthropic
 > ```
+
+El entorno virtual queda activado en la sesión actual. Para activarlo en sesiones futuras:
+```bash
+cd Hackathon_NBA
+source venv/bin/activate
+```
 
 ---
 
@@ -120,10 +130,14 @@ Abre `http://localhost:8501`. Desde la consola puedes:
 
 ```bash
 # En la MV (Ubuntu/Debian)
-sudo apt update && sudo apt install -y python3 python3-pip git
+sudo apt update && sudo apt install -y python3 python3-pip python3-venv git
 git clone https://github.com/juanruizc1796/Hackathon_NBA.git
 cd Hackathon_NBA
-pip3 install pandas streamlit openai
+
+# Crear entorno virtual (obligatorio en Ubuntu 22.04+)
+python3 -m venv venv
+source venv/bin/activate
+pip install pandas streamlit openai
 ```
 
 ### 2. Configurar la API key de OpenAI
@@ -144,6 +158,7 @@ source ~/.bashrc
 Por defecto Streamlit escucha solo en `localhost`. Para exponerlo en la IP pública de la MV:
 
 ```bash
+source venv/bin/activate
 streamlit run console/app.py \
   --server.address 0.0.0.0 \
   --server.port 8501 \
@@ -180,6 +195,7 @@ Para que la consola siga corriendo aunque cierres la terminal:
 
 ```bash
 # Opción A — nohup (simple)
+source venv/bin/activate
 nohup streamlit run console/app.py \
   --server.address 0.0.0.0 \
   --server.port 8501 \
@@ -187,12 +203,14 @@ nohup streamlit run console/app.py \
   > streamlit.log 2>&1 &
 
 echo "PID: $!"   # guarda este número para matar el proceso después
+# Para ver los logs: tail -f streamlit.log
 ```
 
 ```bash
 # Opción B — screen (recomendada para hackathon)
 sudo apt install -y screen
 screen -S nba
+source venv/bin/activate
 streamlit run console/app.py \
   --server.address 0.0.0.0 \
   --server.port 8501 \
@@ -203,16 +221,17 @@ streamlit run console/app.py \
 
 ```bash
 # Opción C — systemd (producción real)
+# Ajusta el path /home/ubuntu/Hackathon_NBA según tu MV
 sudo tee /etc/systemd/system/nba-console.service > /dev/null <<EOF
 [Unit]
 Description=NBA Console Streamlit
 After=network.target
 
 [Service]
-User=$USER
-WorkingDirectory=$(pwd)
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Hackathon_NBA
 Environment="OPENAI_API_KEY=sk-..."
-ExecStart=/usr/local/bin/streamlit run console/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+ExecStart=/home/ubuntu/Hackathon_NBA/venv/bin/streamlit run console/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
 Restart=always
 
 [Install]
