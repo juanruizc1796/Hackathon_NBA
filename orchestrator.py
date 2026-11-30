@@ -72,20 +72,20 @@ def run(
     parrilla = generar_razones(parrilla, scored, cfg)
 
     # --- Formato de salida ---
-    # La parrilla sigue el formato del jurado:
-    # id_cliente, estado, canal, campana_1, campana_2, razon
+    # El CSV del jurado solo lleva las columnas requeridas.
+    # run() retorna la parrilla completa (con valor_esperado_asignado) para
+    # que la consola pueda mostrar métricas sin volver a leer el CSV.
     columnas_salida = ["id_cliente", "estado", "canal", "campana_1", "campana_2", "razon"]
-    parrilla_final = parrilla[columnas_salida].copy()
+    parrilla_csv = parrilla[columnas_salida].copy()
 
-    # Guardar
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    parrilla_final.to_csv(output_path, index=False)
+    parrilla_csv.to_csv(output_path, index=False)
     log(f"Parrilla guardada en: {output_path}")
 
     total = time.perf_counter() - t0
     log(f"Listo en {total:.1f}s")
 
-    return parrilla_final
+    return parrilla  # completa, con valor_esperado_asignado
 
 
 if __name__ == "__main__":

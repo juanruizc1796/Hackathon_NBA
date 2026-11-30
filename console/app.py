@@ -514,14 +514,14 @@ with tab_nl:
                             t0 = time.time()
                             try:
                                 from orchestrator import run
-                                run(
+                                # run() retorna parrilla completa con valor_esperado_asignado
+                                parrilla = run(
                                     config_dir=st.session_state.config_dir,
                                     clientes_path=st.session_state.clientes_path,
                                     output_path=str(output_path),
                                     verbose=False,
                                 )
                                 elapsed = time.time() - t0
-                                parrilla = pd.read_csv(output_path)
                                 st.session_state.parrilla_df = parrilla
 
                                 asig_despues = parrilla[parrilla["estado"] == "asignado"]
@@ -643,7 +643,9 @@ with tab_motor:
                 t0 = time.time()
                 try:
                     from orchestrator import run
-                    run(
+                    # run() retorna la parrilla completa (con valor_esperado_asignado);
+                    # el CSV guarda solo las columnas del jurado
+                    parrilla = run(
                         config_dir=st.session_state.config_dir,
                         clientes_path=st.session_state.clientes_path,
                         output_path=str(output_path),
@@ -651,11 +653,14 @@ with tab_motor:
                     )
                     elapsed = time.time() - t0
 
-                    parrilla = pd.read_csv(output_path)
                     st.session_state.parrilla_df = parrilla
 
-                    asignados = parrilla[parrilla["estado"] == "asignado"]
-                    sin_accion = parrilla[parrilla["estado"] == "sin_accion"]
+                    asignados  = parrilla[parrilla["estado"] == "asignado"]
+                    sin_accion = parrilla[parrilla["estado"] != "asignado"]
+                    ve_total   = (
+                        asignados["valor_esperado_asignado"].sum()
+                        if "valor_esperado_asignado" in asignados.columns else 0
+                    )
 
                     st.session_state.ultimo_resultado = {
                         "ts":            datetime.now().strftime("%H:%M:%S"),
@@ -663,7 +668,7 @@ with tab_motor:
                         "asignados":     len(asignados),
                         "sin_accion":    len(sin_accion),
                         "pct_cobertura": len(asignados) / len(parrilla) * 100,
-                        "ve_total":      asignados["valor_esperado_asignado"].sum() if "valor_esperado_asignado" in asignados.columns else 0,
+                        "ve_total":      ve_total,
                         "runtime":       elapsed,
                     }
                 except Exception as e:
