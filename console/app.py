@@ -104,7 +104,7 @@ st.markdown("""
 def _init_state():
     defaults = {
         "config_dir":       str(ROOT / "config"),
-        "clientes_path":    str(ROOT / "data" / "clientes.csv"),
+        "clientes_path":    str(ROOT / "config" / "clientes.csv"),
         "output_path":      str(ROOT / "output" / "parrilla.csv"),
         "historial":        [],          # lista de dicts {ts, instruccion, cambios, estado}
         "ultimo_resultado": None,        # dict con métricas del último run
