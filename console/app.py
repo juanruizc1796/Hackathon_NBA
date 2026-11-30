@@ -706,11 +706,117 @@ with tab_motor:
 
             st.dataframe(df_show.head(50), use_container_width=True, hide_index=True)
 
-            # Distribución por canal
-            if "canal" in parrilla_df.columns:
-                st.markdown("#### Distribución por canal")
-                dist = parrilla_df.groupby("canal").size().reset_index(name="clientes")
-                st.bar_chart(dist.set_index("canal")["clientes"])
+            # ── Gráficos de distribución ───────────────────────────────────────
+            asig_df = parrilla_df[parrilla_df["estado"] == "asignado"].copy()
+
+            if not asig_df.empty and "canal" in asig_df.columns and "campana_1" in asig_df.columns:
+                st.divider()
+                st.markdown("#### Distribución de asignaciones")
+
+                try:
+                    import plotly.graph_objects as go
+                    import plotly.express as px
+
+                    CLARO_ROJO   = "#E40520"
+                    CLARO_ESCALA = ["#FFD6DA", "#FF8899", "#E40520", "#9B0016", "#5C000D"]
+
+                    canales   = sorted(asig_df["canal"].dropna().unique().tolist())
+                    campanas  = sorted(asig_df["campana_1"].dropna().unique().tolist())
+
+                    # ── 1. Barras apiladas: canal × campaña ──────────────────────────
+                    pivot = (
+                        asig_df.groupby(["canal", "campana_1"])
+                        .size()
+                        .reset_index(name="n")
+                    )
+
+                    colores_camp = px.colors.qualitative.Set2[:len(campanas)]
+
+                    fig_bar = go.Figure()
+                    for i, camp in enumerate(campanas):
+                        sub = pivot[pivot["campana_1"] == camp]
+                        sub = sub.set_index("canal").reindex(canales, fill_value=0).reset_index()
+                        fig_bar.add_trace(go.Bar(
+                            name=camp,
+                            x=sub["canal"],
+                            y=sub["n"],
+                            marker_color=colores_camp[i % len(colores_camp)],
+                            text=sub["n"].apply(lambda v: f"{v:,}" if v > 0 else ""),
+                            textposition="inside",
+                            insidetextanchor="middle",
+                        ))
+
+                    fig_bar.update_layout(
+                        barmode="stack",
+                        title=dict(text="Clientes asignados por canal y campaña", x=0.02, font=dict(size=14)),
+                        xaxis_title="Canal",
+                        yaxis_title="Clientes",
+                        legend=dict(orientation="h", y=-0.2),
+                        height=360,
+                        margin=dict(l=0, r=0, t=40, b=60),
+                        plot_bgcolor="rgba(0,0,0,0)",
+                        paper_bgcolor="rgba(0,0,0,0)",
+                    )
+                    fig_bar.update_yaxes(gridcolor="#f0f0f0")
+
+                    # ── 2. Heatmap: campaña × canal (valor esperado promedio) ─────────
+                    if "valor_esperado_asignado" in asig_df.columns:
+                        pivot_ve = (
+                            asig_df.groupby(["campana_1", "canal"])["valor_esperado_asignado"]
+                            .mean()
+                            .unstack(fill_value=0)
+                        )
+                        # Rellenar canales faltantes
+                        for c in canales:
+                            if c not in pivot_ve.columns:
+                                pivot_ve[c] = 0.0
+                        pivot_ve = pivot_ve[canales]
+
+                        fig_heat = go.Figure(go.Heatmap(
+                            z=pivot_ve.values,
+                            x=pivot_ve.columns.tolist(),
+                            y=pivot_ve.index.tolist(),
+                            colorscale=CLARO_ESCALA,
+                            text=[[f"{v:.3f}" for v in row] for row in pivot_ve.values],
+                            texttemplate="%{text}",
+                            hoverongaps=False,
+                        ))
+                        fig_heat.update_layout(
+                            title=dict(text="Valor esperado promedio por campaña × canal", x=0.02, font=dict(size=14)),
+                            height=max(200, 80 + len(campanas) * 60),
+                            margin=dict(l=0, r=0, t=40, b=20),
+                            paper_bgcolor="rgba(0,0,0,0)",
+                        )
+
+                    # ── Renderizar lado a lado ────────────────────────────────────────
+                    if "valor_esperado_asignado" in asig_df.columns:
+                        gc1, gc2 = st.columns([3, 2])
+                        gc1.plotly_chart(fig_bar,  use_container_width=True)
+                        gc2.plotly_chart(fig_heat, use_container_width=True)
+                    else:
+                        st.plotly_chart(fig_bar, use_container_width=True)
+
+                    # ── 3. Tabla resumen canal × campaña ─────────────────────────────
+                    st.markdown("##### Totales por canal × campaña")
+                    tabla = (
+                        pivot.pivot_table(index="canal", columns="campana_1",
+                                          values="n", aggfunc="sum", fill_value=0)
+                    )
+                    tabla["TOTAL"] = tabla.sum(axis=1)
+                    total_row = tabla.sum(axis=0).rename("TOTAL")
+                    tabla = pd.concat([tabla, total_row.to_frame().T])
+
+                    st.dataframe(
+                        tabla.style.format("{:,}").background_gradient(
+                            cmap="Reds", subset=[c for c in tabla.columns if c != "TOTAL"]
+                        ),
+                        use_container_width=True,
+                    )
+
+                except ImportError:
+                    # Fallback sin plotly
+                    dist = asig_df.groupby("canal").size().reset_index(name="clientes")
+                    st.bar_chart(dist.set_index("canal")["clientes"])
 
             # Botón de descarga
             csv = parrilla_df.to_csv(index=False).encode("utf-8")
