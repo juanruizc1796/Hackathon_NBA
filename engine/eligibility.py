@@ -246,31 +246,6 @@ def calcular_elegibilidad(
     return pd.concat(filas_elegibles, ignore_index=True)
 
 
-# ---------------------------------------------------------------------------
-# Smoke test
-# ---------------------------------------------------------------------------
-
-if __name__ == "__main__":
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).parent.parent))
-    from engine.loader import cargar_config
-
-    config_dir = sys.argv[1] if len(sys.argv) > 1 else "config"
-    clientes_path = sys.argv[2] if len(sys.argv) > 2 else "config/clientes.csv"
-
-    cfg = cargar_config(config_dir)
-    clientes = pd.read_csv(clientes_path)
-    print(f"Clientes cargados: {len(clientes):,}")
-
-    elegibles = calcular_elegibilidad(clientes, cfg)
-    print(f"Combinaciones elegibles: {len(elegibles):,}")
-    print(f"Clientes con al menos una opción: {elegibles['id_cliente'].nunique():,}")
-    print()
-    print("Distribución por campaña y canal:")
-    print(elegibles.groupby(["campana_id", "canal"]).size().to_string())
-
-
 def explicar_no_elegibles(clientes: pd.DataFrame, config: Config) -> pd.Series:
     """
     Para clientes SIN ninguna combinación elegible, construye la razón con el id de la
@@ -351,3 +326,28 @@ def explicar_no_elegibles(clientes: pd.DataFrame, config: Config) -> pd.Series:
 
     razon.index = clientes["id_cliente"].values
     return razon
+
+
+# ---------------------------------------------------------------------------
+# Smoke test
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from engine.loader import cargar_config
+
+    config_dir = sys.argv[1] if len(sys.argv) > 1 else "config"
+    clientes_path = sys.argv[2] if len(sys.argv) > 2 else "config/clientes.csv"
+
+    cfg = cargar_config(config_dir)
+    clientes = pd.read_csv(clientes_path)
+    print(f"Clientes cargados: {len(clientes):,}")
+
+    elegibles = calcular_elegibilidad(clientes, cfg)
+    print(f"Combinaciones elegibles: {len(elegibles):,}")
+    print(f"Clientes con al menos una opción: {elegibles['id_cliente'].nunique():,}")
+    print()
+    print("Distribución por campaña y canal:")
+    print(elegibles.groupby(["campana_id", "canal"]).size().to_string())
