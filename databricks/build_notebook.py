@@ -2,7 +2,12 @@
 build_notebook.py — Genera el notebook de Databricks del Nivel 1 a partir del motor.
 
 Uso (desde la raíz del repo):
-    python3 databricks/build_notebook.py
+    python3 databricks/build_notebook.py          # solo nba_motor_nivel1.py (autocontenido)
+    python3 databricks/build_notebook.py --git    # además regenera nba_motor_git.py (sobrescribe)
+
+nba_motor_git.py se mantiene a mano (también lo edita Genie Code en Databricks): no se
+regenera salvo que se pida con --git. El motor se actualiza editando engine/ y orchestrator.py,
+y ese notebook lo importa directamente del repo.
 
 Produce databricks/nba_motor_nivel1.py en formato "Databricks notebook source".
 Se importa en Databricks con Workspace > Import (o se abre/pega en un notebook nuevo).
@@ -174,5 +179,9 @@ celdas_git = celdas[:2] + [celda_import] + celdas[2 + n_modulos:]
 celdas_git[0] = celdas_git[0].replace(
     "2) definir el motor (6 celdas)", "2) importar el motor desde el repo (Git folder)"
 ).replace("Corre el motor NBA **sin modificarlo**", "Corre el motor NBA **desde la Git folder, sin modificarlo**")
-SALIDA_GIT.write_text(SEP.join(celdas_git), encoding="utf-8")
-print(f"Notebook generado: {SALIDA_GIT.relative_to(RAIZ)}  ({len(celdas_git)} celdas)")
+import sys
+if "--git" in sys.argv:
+    SALIDA_GIT.write_text(SEP.join(celdas_git), encoding="utf-8")
+    print(f"Notebook generado: {SALIDA_GIT.relative_to(RAIZ)}  ({len(celdas_git)} celdas)")
+else:
+    print(f"{SALIDA_GIT.relative_to(RAIZ)} no se toca (se mantiene a mano; usa --git para regenerarlo)")
