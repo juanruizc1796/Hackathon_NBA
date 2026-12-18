@@ -3,7 +3,7 @@
 # MAGIC # Orquestador NBA — Nivel 1 (lift and shift)
 # MAGIC
 # MAGIC Corre el motor NBA **sin modificarlo** leyendo las 4 tablas de Unity Catalog y valida el
-# MAGIC resultado contra la línea base (62.327 asignados, VE 9.992,0112).
+# MAGIC resultado contra la línea base (58.484 asignados, VE 9.791,4712).
 # MAGIC
 # MAGIC Pasos: 1) configurar ubicación de tablas · 2) definir el motor (6 celdas) ·
 # MAGIC 3) exportar tablas a archivos temporales · 4) correr · 5) validar · 6) guardar la parrilla.
@@ -1100,7 +1100,7 @@ asig = parrilla[parrilla["estado"] == "asignado"]
 sin  = parrilla[parrilla["estado"] == "sin_accion"]
 ve   = float(asig["valor_esperado_asignado"].sum())
 
-esperado = {"asignados": 62327, "sin_accion": 265, "ve_total": 9992.0112}
+esperado = {"asignados": 58484, "sin_accion": 2323, "ve_total": 9791.4712}
 real     = {"asignados": len(asig), "sin_accion": len(sin), "ve_total": round(ve, 4)}
 
 ok = (

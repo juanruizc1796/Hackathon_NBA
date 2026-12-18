@@ -11,10 +11,10 @@ canal.criterio,score_canal
 canal.criterios_disponibles,score_canal|orden_preferencia
 canal.orden_preferencia,whatsapp|correo|sms|asesor
 canal.umbral_score_canal,0.25
-canal.umbral_score_canal.asesor,0.30
+canal.umbral_score_canal.asesor,0.25
 canal.umbral_score_canal.whatsapp,0.25
-canal.umbral_score_canal.correo,0.20
-canal.umbral_score_canal.sms,0.15
+canal.umbral_score_canal.correo,0.25
+canal.umbral_score_canal.sms,0.25
 canal.capacidad_por_corrida.asesor,2500
 canal.capacidad_por_corrida.whatsapp,15000
 canal.capacidad_por_corrida.correo,30000

@@ -29,11 +29,12 @@ maximizando valor esperado sin violar restricciones de negocio. Todo número o r
 `valor_esperado = score_producto × score_canal × valor_negocio` (suma de dos productos si el contacto lleva dos).
 VE total = suma sobre los clientes asignados.
 
-## Valores de validación (config actual, mismos datos)
-- Asignados: **62.327** · Sin acción: **265** · Cobertura: **99,58 %**
-- VE total: **9.992,0112**
-- Referencia previa con umbral de canal único 0,25: 58.484 asignados, VE 9.791,4712.
+## Valores de validación (config inicial del reto, mismos datos)
+- Asignados: **58.484** · Sin acción (con alguna opción elegible): **2.323**
+- VE total: **9.791,4712** · Violaciones de restricciones (validator.py): **0**
 Cualquier port a Databricks debe reproducir estos números antes de darse por bueno.
+Los umbrales de score de canal por canal (`canal.umbral_score_canal.<canal>`) deben quedar en 0,25 mientras el reto fije R11 en 0,25:
+bajarlos sube el VE pero viola una restricción obligatoria.
 
 ## Reglas de trabajo
 - No hardcodear umbrales, cupos, reglas ni nombres de campañas: leerlos de la configuración.
