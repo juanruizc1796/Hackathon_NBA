@@ -21,7 +21,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 
 from engine.loader import cargar_config
-from engine.eligibility import calcular_elegibilidad
+from engine.eligibility import calcular_elegibilidad, explicar_no_elegibles
 from engine.scorer import calcular_scores, rankear_por_cliente
 from engine.allocator import asignar
 from engine.explainer import generar_razones
@@ -70,6 +70,24 @@ def run(
     # --- Razones ---
     log("Generando razones...")
     parrilla = generar_razones(parrilla, scored, cfg)
+
+    # --- Una fila por cliente: los que no tienen ninguna combinación elegible también salen ---
+    faltantes = clientes[~clientes["id_cliente"].isin(parrilla["id_cliente"])]
+    if len(faltantes):
+        razon_falt = explicar_no_elegibles(faltantes, cfg)
+        extra = pd.DataFrame({
+            "id_cliente": faltantes["id_cliente"].values,
+            "estado": "sin_accion",
+            "canal": None,
+            "campana_1": None,
+            "campana_2": None,
+            "valor_esperado_asignado": 0.0,
+            "score_final_max": 0.0,
+            "razon": razon_falt.loc[faltantes["id_cliente"].values].values,
+        })
+        parrilla = pd.concat([parrilla, extra], ignore_index=True)
+    parrilla = parrilla.sort_values("id_cliente").reset_index(drop=True)
+    log(f"  Parrilla completa: {len(parrilla):,} filas (una por cliente)")
 
     # --- Formato de salida ---
     # El CSV del jurado solo lleva las columnas requeridas.

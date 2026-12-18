@@ -1049,6 +1049,24 @@ def run(
     log("Generando razones...")
     parrilla = generar_razones(parrilla, scored, cfg)
 
+    # --- Una fila por cliente: los que no tienen ninguna combinación elegible también salen ---
+    faltantes = clientes[~clientes["id_cliente"].isin(parrilla["id_cliente"])]
+    if len(faltantes):
+        razon_falt = explicar_no_elegibles(faltantes, cfg)
+        extra = pd.DataFrame({
+            "id_cliente": faltantes["id_cliente"].values,
+            "estado": "sin_accion",
+            "canal": None,
+            "campana_1": None,
+            "campana_2": None,
+            "valor_esperado_asignado": 0.0,
+            "score_final_max": 0.0,
+            "razon": razon_falt.loc[faltantes["id_cliente"].values].values,
+        })
+        parrilla = pd.concat([parrilla, extra], ignore_index=True)
+    parrilla = parrilla.sort_values("id_cliente").reset_index(drop=True)
+    log(f"  Parrilla completa: {len(parrilla):,} filas (una por cliente)")
+
     # --- Formato de salida ---
     # El CSV del jurado solo lleva las columnas requeridas.
     # run() retorna la parrilla completa (con valor_esperado_asignado) para
@@ -1100,14 +1118,16 @@ asig = parrilla[parrilla["estado"] == "asignado"]
 sin  = parrilla[parrilla["estado"] == "sin_accion"]
 ve   = float(asig["valor_esperado_asignado"].sum())
 
-esperado = {"asignados": 58484, "sin_accion": 2323, "ve_total": 9791.4712}
+esperado = {"asignados": 58484, "sin_accion": 41516, "ve_total": 9791.4712}
 real     = {"asignados": len(asig), "sin_accion": len(sin), "ve_total": round(ve, 4)}
 
 ok = (
-    real["asignados"] == esperado["asignados"]
+    len(parrilla) == 100000
+    and real["asignados"] == esperado["asignados"]
     and real["sin_accion"] == esperado["sin_accion"]
     and abs(real["ve_total"] - esperado["ve_total"]) < 1e-3
 )
+print(f"Filas de la parrilla: {len(parrilla):,} (esperado 100,000: una por cliente)")
 print(f"{'':<12}{'esperado':>14}{'obtenido':>14}")
 for k in esperado:
     print(f"{k:<12}{esperado[k]:>14,}{real[k]:>14,}")

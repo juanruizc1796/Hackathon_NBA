@@ -269,3 +269,85 @@ if __name__ == "__main__":
     print()
     print("Distribución por campaña y canal:")
     print(elegibles.groupby(["campana_id", "canal"]).size().to_string())
+
+
+def explicar_no_elegibles(clientes: pd.DataFrame, config: Config) -> pd.Series:
+    """
+    Para clientes SIN ninguna combinación elegible, construye la razón con el id de la
+    primera regla que descarta cada campaña, en el formato del reto:
+
+        "Sin campana elegible (C-VCH:R01;C-TER:R01;C-OTT:R05)"
+
+    Marcadores que no son reglas de la configuración:
+        UMBRAL_PRODUCTO : score de producto menor al umbral
+        SIN_CANAL       : pasa el producto pero ningún canal permitido sirve
+                          (autorización, regla de canal o score de canal menor al umbral)
+
+    Si el cliente ya alcanzó el tope semanal de contactos, la razón es "Tope semanal de contactos".
+    Devuelve una Serie indexada por id_cliente. No altera la elegibilidad: solo la explica.
+    """
+    params = config.parametros
+    reglas_elegibilidad = [r for r in config.reglas_activas if r.tipo == "elegibilidad"]
+    reglas_canal        = [r for r in config.reglas_activas if r.tipo == "canal"]
+
+    razones_por_campana: dict[str, pd.Series] = {}
+
+    for campana in config.campanas_activas:
+        causa = pd.Series("", index=clientes.index, dtype=object)
+
+        def _marcar(mascara: pd.Series, etiqueta: str) -> None:
+            vacio = causa == ""
+            causa.loc[mascara & vacio] = etiqueta
+
+        for regla in reglas_elegibilidad:
+            if regla.alcance_nivel == "global":
+                aplica = True
+            elif regla.alcance_nivel == "campana":
+                aplica = campana.id in regla.alcance_valores
+            else:
+                aplica = False
+            if not aplica or regla.atributo not in clientes.columns:
+                continue
+            _marcar(_evaluar_regla(clientes[regla.atributo], regla, campana.producto), regla.id)
+
+        _marcar(
+            pd.to_numeric(clientes[campana.columna_score], errors="coerce") < params.umbral_score_producto,
+            "UMBRAL_PRODUCTO",
+        )
+
+        # Si pasa el producto, el motivo es de canal: se marca SIN_CANAL cuando ningún canal sirve
+        sirve_algun_canal = pd.Series(False, index=clientes.index)
+        for canal in campana.canales_permitidos:
+            excluido = pd.Series(False, index=clientes.index)
+            for regla in reglas_canal:
+                if regla.alcance_nivel == "canal":
+                    aplica = canal in regla.alcance_valores
+                elif regla.alcance_nivel == "global":
+                    aplica = True
+                else:
+                    aplica = False
+                if not aplica or regla.atributo not in clientes.columns:
+                    continue
+                excluido = excluido | _evaluar_regla(clientes[regla.atributo], regla, campana.id)
+            umbral = params.umbral_score_canal_por_canal.get(canal, params.umbral_score_canal)
+            col = f"score_canal_{canal}"
+            if col in clientes.columns:
+                excluido = excluido | (pd.to_numeric(clientes[col], errors="coerce") < umbral)
+            sirve_algun_canal = sirve_algun_canal | ~excluido
+        _marcar(~sirve_algun_canal, "SIN_CANAL")
+
+        razones_por_campana[campana.id] = causa
+
+    detalle = pd.Series("", index=clientes.index, dtype=object)
+    for cid, causa in razones_por_campana.items():
+        parte = (cid + ":" + causa).where(causa != "", None)
+        detalle = detalle.where(parte.isna(), detalle + parte.fillna("") + ";")
+    detalle = detalle.str.rstrip(";")
+    razon = "Sin campana elegible (" + detalle + ")"
+
+    if "contactos_semana_actual" in clientes.columns:
+        tope = pd.to_numeric(clientes["contactos_semana_actual"], errors="coerce") >= params.max_contactos_semana
+        razon = razon.where(~tope, "Tope semanal de contactos")
+
+    razon.index = clientes["id_cliente"].values
+    return razon

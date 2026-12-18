@@ -30,7 +30,7 @@ maximizando valor esperado sin violar restricciones de negocio. Todo número o r
 VE total = suma sobre los clientes asignados.
 
 ## Valores de validación (config inicial del reto, mismos datos)
-- Asignados: **58.484** · Sin acción (con alguna opción elegible): **2.323**
+- Parrilla de **100.000 filas** (una por cliente) · Asignados: **58.484** · Sin acción: **41.516**
 - VE total: **9.791,4712** · Violaciones de restricciones (validator.py): **0**
 Cualquier port a Databricks debe reproducir estos números antes de darse por bueno.
 Los umbrales de score de canal por canal (`canal.umbral_score_canal.<canal>`) deben quedar en 0,25 mientras el reto fije R11 en 0,25:

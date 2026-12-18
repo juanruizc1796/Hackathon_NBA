@@ -114,14 +114,16 @@ asig = parrilla[parrilla["estado"] == "asignado"]
 sin  = parrilla[parrilla["estado"] == "sin_accion"]
 ve   = float(asig["valor_esperado_asignado"].sum())
 
-esperado = {"asignados": 58484, "sin_accion": 2323, "ve_total": 9791.4712}
+esperado = {"asignados": 58484, "sin_accion": 41516, "ve_total": 9791.4712}
 real     = {"asignados": len(asig), "sin_accion": len(sin), "ve_total": round(ve, 4)}
 
 ok = (
-    real["asignados"] == esperado["asignados"]
+    len(parrilla) == 100000
+    and real["asignados"] == esperado["asignados"]
     and real["sin_accion"] == esperado["sin_accion"]
     and abs(real["ve_total"] - esperado["ve_total"]) < 1e-3
 )
+print(f"Filas de la parrilla: {len(parrilla):,} (esperado 100,000: una por cliente)")
 print(f"{'':<12}{'esperado':>14}{'obtenido':>14}")
 for k in esperado:
     print(f"{k:<12}{esperado[k]:>14,}{real[k]:>14,}")
