@@ -1,5 +1,6 @@
 # NBA Engine — Orquestador de Oferta Óptima · Claro Hackathon 2026
 
+Cambio 18/12/2026
 Motor de **Next Best Action / Next Best Offer** configurable en lenguaje natural.  
 Decide qué producto ofrecer a cada cliente y por qué canal, maximizando el valor esperado sin violar restricciones de negocio.
 
