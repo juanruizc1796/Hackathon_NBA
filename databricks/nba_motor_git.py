@@ -7,12 +7,13 @@
 # MAGIC
 # MAGIC Pasos: 1) configurar ubicación de tablas · 2) importar el motor desde el repo (Git folder) ·
 # MAGIC 3) exportar tablas a archivos temporales · 4) correr · 5) validar · 6) guardar la parrilla.
+
 # COMMAND ----------
 
 # 1) CONFIGURACIÓN — ajusta estos tres valores a donde quedaron tus tablas
 CATALOG = "modelos_ciencia_datos_dev"
-SCHEMA  = "default"
-PREFIJO = "nba_"          # tablas: nba_clientes, nba_config_campanas, nba_config_reglas, nba_config_parametros
+SCHEMA  = "analisis_descriptivos"
+PREFIJO = "hackathon_"    # tablas: hackathon_clientes, hackathon_config_campanas, hackathon_config_reglas, hackathon_config_parametros
 
 T_CLIENTES   = f"{CATALOG}.{SCHEMA}.{PREFIJO}clientes"
 T_CAMPANAS   = f"{CATALOG}.{SCHEMA}.{PREFIJO}config_campanas"
