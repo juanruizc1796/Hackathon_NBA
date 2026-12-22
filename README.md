@@ -239,3 +239,67 @@ Pesos y umbrales configurables en `config_parametros.csv` sin tocar código.
 3. Asigna canales de más escaso a más abundante: asesor (2,500) → whatsapp (15,000) → correo (30,000) → sms (40,000)
 4. Dentro de cada canal, prioriza clientes con mayor pérdida marginal
 5. Respeta cupos, máximo de productos por canal y política de contacto semanal
+
+---
+
+## Insumos: aprovechamiento del Motor NBA V5
+
+Resumen del análisis `analisis_insumos_motor_v5_vs_optimizador.md` (21/12/2026, solo lectura). Compara los insumos que consume este optimizador con los que ya produce el Motor NBA V5 (`/Users/38520956@claro.com.co/Motor_NBA_V5`, notebooks CLONE_00 a CLONE_05).
+
+> **Limitación:** no se pudo conectar al cluster, así que las cifras de calidad salen de las salidas guardadas de la corrida `MOTOR_NBA_V5_202611_20261104_2219` (4/11/2026), no de consultas sobre los datos actuales.
+
+### Qué consume el optimizador hoy
+
+- 4 tablas `hackathon_*` en `modelos_ciencia_datos_dev.analisis_descriptivos`, exportadas a CSV: `clientes` (100.000 × 45), `config_campanas` (3), `config_reglas` (11) y `config_parametros` (22).
+- Llave `id_cliente`, un cliente por fila. Datos sintéticos.
+- Columnas de elegibilidad (reglas R01–R07), de canal (R08–R11, R15), 3 scores de producto (umbral 0,35) y 4 scores de canal (umbral 0,25 por defecto).
+
+### Cruce de los 12 insumos con el Motor V5
+
+De los 12 insumos, el V5 tiene **4 listos**, **7 parciales** y **1 que no tiene** (quejas).
+
+| # | Insumo del optimizador | Estado | Fuente en el V5 | Comentario |
+|---|------------------------|--------|-----------------|------------|
+| 1 | Universo de clientes y llave | PARCIAL | `motor_nba_v5_t01_universo` | El V5 trabaja por línea (31,4M líneas, 25,4M elegibles); hay que consolidar a cliente |
+| 2 | Variables de elegibilidad | PARCIAL | `t02_enriquecido`, BSCS, `distr_potencial_despivoteada` | Homologar riesgo a E/A/B/C/P. No existe `quejas_90d` ni `edad_equipo_meses` directa |
+| 3 | Listas de exclusión | LO TIENE | `tbl_vent_exclusiones_clientes` | 16,4% de líneas activas excluidas. El optimizador no tiene ninguna lista |
+| 4 | Autorizaciones por canal | PARCIAL | Exclusiones por medio de contacto, opt-in Salesforce, TCM | No hay opt-in explícito de SMS ni correo; se infiere por ausencia en lista negra |
+| 5 | Catálogo de campañas y valor de negocio | PARCIAL | `BU_CATALOG` (en código), `tbl_growth_campana_activos` | Mapear C-TER→TYT, C-VCH→BU_HOGAR, C-OTT→UPSELLING y normalizar pesos |
+| 6 | Scores de producto | LO TIENE (con reservas) | `motor_nba_v5_t04_scoring` | Son índices de reglas, no probabilidades calibradas; distorsionan `valor_esperado` |
+| 7 | Scores de canal | PARCIAL | Modelo 10081, `df_final_mejorcanal_rent_202609` | No hay score de correo; asesor ≈ `score_tmk_dime`. Probabilidades multiclase |
+| 8 | Cupo por canal | PARCIAL | Topes semanales por BU, `MAX_ROWS` | `motor_nba_v5_cuotas` no existe; pedir cupos reales por canal |
+| 9 | Historial de contactos | LO TIENE | `tbl_fact_aut_tcm_AAAAMM`, `entrega_v1.impactos_*` | Falta traducir `sk_canal_activ` a canal; contactos de asesor requieren fuente TMK |
+| 10 | Productos ofertados en el mes | PARCIAL | TCM `des_nemotecnia` | Traducir nemotecnia a TER/VCH/OTT |
+| 11 | Resultados de campañas | PARCIAL | `tb_migra_ventas_total` | Solo ventas (≈45 días de retraso); no hay aperturas ni clics |
+| 12 | Salida final (parrilla) | LO TIENE (otro formato) | `motor_nba_v5_entrega_v1`, `motor_nba_piloto_historico_v4` | El V5 no elige campaña ganadora; sirve para comparar audiencias y canales |
+
+### Reglas del V5 que faltan en `config_reglas`
+
+- **Listas de exclusión** (35 códigos, por cédula o teléfono): la brecha más importante.
+- Línea inactiva, identificación inválida, registro masivo / corporativo.
+- Cuidado del cliente: cartera (0,60), churn 10015 y retención 10070.
+- Saturación por impactos en 15 días (complementa R15).
+- BU_HOGAR solo para pospago no convergente (afinar R04).
+- Umbral de score mínimo: 0,30 en el V5 frente a 0,35 aquí (revisar).
+- Topes semanales por BU y grupos de control (H1, H2, H3).
+
+### Oportunidades que el optimizador aún no usa
+
+- Valor por cliente (ARPU, renta de Hogar, modelos 10055/10056) en lugar de un valor fijo por campaña.
+- Producto concreto dentro de la campaña (`producto_upselling`, `producto_hogar`).
+- Scores de riesgo para penalizar (churn 10015, migración 10014).
+- Más canales (RCS, push, app, TMK) y BUs (Pospago, Prepago).
+
+### Pendientes por solicitar
+
+1. Acceso de lectura a `growth_sbx` (potencial en crudo).
+2. Fuente de quejas en 90 días.
+3. Edad del equipo o fecha de compra.
+4. Opt-in explícito por canal (SMS, correo, WhatsApp).
+5. Score de canal para correo y asesor.
+6. Cupos por canal y corrida.
+7. Tabla de traducción de `sk_canal_activ` y fuente de contactos TMK.
+8. Respuesta de campañas (aperturas, clics) y ventas más recientes.
+9. Valor de negocio por campaña aprobado y homologación de riesgo a E/A/B/C/P.
+
+**Pendiente técnico:** medir calidad (nulos, cobertura, fecha más reciente) sobre los datos actuales cuando el cluster vuelva a conectar.
